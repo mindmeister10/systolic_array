@@ -1,4 +1,4 @@
-# TUGAS VLSI - DSP
+# TUGAS VLSI - DSP | Ahmad Ramadhan | 13222110
 
 Akselerator perkalian matriks berbasis systolic array 16×16 (weight-stationary) yang bisa dikonfigurasi.
 

@@ -57,6 +57,11 @@ __pycache__/
 .venv/
 venv/
 
+# Output grafik tb/q88_test.py (dibangkitkan ulang setiap run)
+tb/q88_out/
+*.jpeg
+*.jpg
+
 # ------------------------------------------------------------------
 # Editor / OS / lainnya
 # ------------------------------------------------------------------

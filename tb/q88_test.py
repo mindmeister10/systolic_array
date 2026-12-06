@@ -16,10 +16,18 @@ Untuk setiap kasus:
          c. A @ W float asli (sebelum kuantisasi) -> error total (kuantisasi input + output)
        error dinyatakan dalam LSB Q8.8 (2^-8). Elemen yang tersaturasi dihitung terpisah.
 
+Grafik (butuh matplotlib) disimpan di tb/q88_out/ (format default jpeg):
+    q88_hist.jpeg      histogram error pembulatan output dan error total
+    q88_per_case.jpeg  rms dan max error total per kasus
+    q88_scatter.jpeg   C DUT vs A@W float (kasus normal dan kasus saturasi)
+    q88_heatmap.jpeg   peta error total per elemen C (satu kasus 64x16x16)
+
 usage:
-    python3 tb/q88_test.py                 # semua kasus, simulator xsim
+    python3 tb/q88_test.py                 # semua kasus, simulator xsim, + grafik
     python3 tb/q88_test.py --sim questa
     python3 tb/q88_test.py --seed 7 --hist
+    python3 tb/q88_test.py --no-plot       # tanpa grafik
+    python3 tb/q88_test.py --plot-dir hasil --fmt png
 """
 
 import argparse
@@ -152,12 +160,151 @@ def histogram(err_lsb, title):
         print(f"    [{lo:+5.1f}, {hi:+5.1f}) {c:6d} {bar}")
 
 
+# ----------------------------------------------------------------------------
+# Grafik
+# ----------------------------------------------------------------------------
+# Warna (palet tervalidasi CVD): satu seri = biru; divergen biru <-> abu <-> merah
+C_BLUE, C_ORANGE, C_RED = "#257de0", "#f47230", "#ec4647"
+C_MID, C_TEXT, C_TEXT2, C_GRID = "#efefef", "#191919", "#666666", "#e3e3e3"
+HEATMAP_CASE = "normal s=1, 64x16x16"
+
+
+def _style(plt):
+    plt.rcParams.update({
+        "figure.dpi": 150, "savefig.dpi": 150, "font.size": 9,
+        "axes.edgecolor": C_GRID, "axes.labelcolor": C_TEXT2, "axes.titlesize": 10,
+        "axes.titleweight": "bold", "axes.titlecolor": C_TEXT,
+        "axes.spines.top": False, "axes.spines.right": False,
+        "axes.grid": True, "grid.color": C_GRID, "grid.linewidth": 0.6,
+        "xtick.color": C_TEXT2, "ytick.color": C_TEXT2, "axes.axisbelow": True,
+    })
+
+
+def make_plots(results, e_out, e_tot, out_dir, fmt, seed):
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.colors import LinearSegmentedColormap
+    except ImportError:
+        print("\nmatplotlib tidak terpasang, grafik dilewati "
+              "(sudo apt install python3-matplotlib  atau  pip install matplotlib)")
+        return
+    _style(plt)
+    os.makedirs(out_dir, exist_ok=True)
+    saved = []
+    sub = f"Q8.8 (1 LSB = 2^-8), SHIFT = 8, seed = {seed}"
+
+    def save(fig, name):
+        path = os.path.join(out_dir, f"{name}.{fmt}")
+        fig.savefig(path, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        saved.append(path)
+
+    # 1. Histogram error
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 3.6))
+    ax1.hist(e_out, bins=np.linspace(-0.5, 0.5, 21), color=C_BLUE,
+             edgecolor="white", linewidth=1)
+    ax1.set_title("Error pembulatan output (DUT vs A_q·W_q exact)", loc="left")
+    ax1.set_xlabel("error (LSB)")
+    ax1.set_ylabel("jumlah elemen")
+    ax1.set_ylim(0, ax1.get_ylim()[1] * 1.3)          # ruang untuk teks statistik
+    ax1.text(0.02, 0.97, f"max |e| = {np.max(np.abs(e_out)):.3f} LSB\n"
+             f"rms = {np.sqrt(np.mean(e_out ** 2)):.3f} LSB (teori 0.289)",
+             transform=ax1.transAxes, va="top", color=C_TEXT, fontsize=8)
+    lim = np.ceil(np.percentile(np.abs(e_tot), 99.5))
+    ax2.hist(np.clip(e_tot, -lim, lim), bins=np.linspace(-lim, lim, 41), color=C_BLUE,
+             edgecolor="white", linewidth=1)
+    ax2.set_title("Error total (DUT vs A·W float asli)", loc="left")
+    ax2.set_xlabel(f"error (LSB), dipotong di ±{lim:.0f}")
+    ax2.set_ylim(0, ax2.get_ylim()[1] * 1.3)
+    ax2.text(0.02, 0.97, f"max |e| = {np.max(np.abs(e_tot)):.2f} LSB\n"
+             f"rms = {np.sqrt(np.mean(e_tot ** 2)):.2f} LSB",
+             transform=ax2.transAxes, va="top", color=C_TEXT, fontsize=8)
+    fig.suptitle(f"Distribusi error, semua kasus ({e_out.size} elemen tidak tersaturasi) - {sub}",
+                 x=0.01, ha="left", fontsize=9, color=C_TEXT2)
+    fig.tight_layout()
+    save(fig, "q88_hist")
+
+    # 2. Error per kasus (dua panel, satu ukuran per panel)
+    names = [r["name"] for r in results][::-1]
+    rms = [r["t_rms"] for r in results][::-1]
+    mx = [r["t_max"] for r in results][::-1]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 0.42 * len(names) + 1.2), sharey=True)
+    for ax, vals, title in ((ax1, rms, "RMS error total"), (ax2, mx, "Max |error| total")):
+        ax.barh(names, vals, height=0.6, color=C_BLUE)
+        ax.set_title(title + " (LSB)", loc="left")
+        ax.grid(axis="y", visible=False)
+        for y, v in enumerate(vals):
+            ax.text(v, y, f" {v:.2f}", va="center", color=C_TEXT, fontsize=8)
+        ax.set_xlim(0, max(vals) * 1.18)
+    ax1.axvline(1 / np.sqrt(12), color=C_TEXT2, linewidth=1, linestyle="--")
+    ax1.text(1 / np.sqrt(12), -0.75, " garis putus: pembulatan output saja (rms 0.289)",
+             color=C_TEXT2, fontsize=7, va="center")
+    ax1.set_ylim(-1.1, len(names) - 0.4)
+    fig.suptitle(f"Error total per kasus (elemen tersaturasi tidak dihitung) - {sub}",
+                 x=0.01, ha="left", fontsize=9, color=C_TEXT2)
+    fig.tight_layout()
+    save(fig, "q88_per_case")
+
+    # 3. Scatter DUT vs float
+    picks = [r for r in results if r["name"] == HEATMAP_CASE] + \
+            [r for r in results if r["n_sat"] > 0][:1]
+    if picks:
+        fig, axes = plt.subplots(1, len(picks), figsize=(5 * len(picks), 4.4), squeeze=False)
+        for ax, r in zip(axes[0], picks):
+            x, y = r["ref_f"].ravel(), r["c_dut"].ravel() * LSB
+            lo, hi = min(x.min(), y.min()), max(x.max(), y.max())
+            ax.plot([lo, hi], [lo, hi], color=C_TEXT2, linewidth=1, linestyle="--", zorder=1)
+            ax.scatter(x, y, s=10, color=C_BLUE, edgecolors="white", linewidths=0.4, zorder=2)
+            if r["n_sat"]:
+                for v in (QMAX * LSB, QMIN * LSB):
+                    ax.axhline(v, color=C_RED, linewidth=1, linestyle=":")
+                ax.text(lo, QMAX * LSB, " batas Q8.8 (+127.996 / -128)", color=C_TEXT2,
+                        fontsize=7, va="bottom")
+            ax.set_title(f"{r['name']}  ({r['n_sat']} tersaturasi)", loc="left")
+            ax.set_xlabel("A·W float asli")
+            ax.set_ylabel("C dari DUT (Q8.8 -> real)")
+        fig.suptitle(f"Hasil DUT vs referensi float (garis putus = ideal y = x) - {sub}",
+                     x=0.01, ha="left", fontsize=9, color=C_TEXT2)
+        fig.tight_layout()
+        save(fig, "q88_scatter")
+
+    # 4. Heatmap error per elemen
+    hm = [r for r in results if r["name"] == HEATMAP_CASE]
+    if hm:
+        r = hm[0]
+        err = r["c_dut"] - r["ref_f"] / LSB
+        v = np.max(np.abs(err))
+        cmap = LinearSegmentedColormap.from_list("div", [C_BLUE, C_MID, C_RED])
+        fig, ax = plt.subplots(figsize=(4.6, 9))
+        im = ax.imshow(err, cmap=cmap, vmin=-v, vmax=v, aspect="auto", interpolation="nearest")
+        ax.grid(False)
+        ax.set_title(f"Error total per elemen C\n{r['name']}", loc="left")
+        ax.set_xlabel("kolom n")
+        ax.set_ylabel("baris m")
+        cb = fig.colorbar(im, ax=ax, fraction=0.06, pad=0.03)
+        cb.set_label("error (LSB): biru = DUT lebih kecil, merah = lebih besar", color=C_TEXT2)
+        cb.outline.set_visible(False)
+        fig.tight_layout()
+        save(fig, "q88_heatmap")
+
+    print("\nGrafik:")
+    for pth in saved:
+        print(f"  {pth}")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Uji akurasi Q8.8 systolic array")
     ap.add_argument("--sim", choices=["xsim", "questa"], default="xsim")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--hist", action="store_true", help="tampilkan histogram error per kasus")
     ap.add_argument("--keep", action="store_true", help="simpan folder kerja (file hex)")
+    ap.add_argument("--no-plot", action="store_true", help="tanpa grafik")
+    ap.add_argument("--plot-dir", default=os.path.join(ROOT, "tb", "q88_out"),
+                    help="folder output grafik (default tb/q88_out)")
+    ap.add_argument("--fmt", default="jpeg", choices=["jpeg", "png", "pdf", "svg"],
+                    help="format gambar (default jpeg)")
     args = ap.parse_args()
 
     rng = np.random.default_rng(args.seed)
@@ -174,7 +321,7 @@ def main():
         print(hdr)
         print("-" * len(hdr))
 
-        all_out, all_tot, total_mis = [], [], 0
+        all_out, all_tot, total_mis, results = [], [], 0, []
         for name, M, K, N, dist, p in CASES:
             a = gen(dist, p, (M, K), rng)
             w = gen(dist, p, (K, N), rng)
@@ -204,6 +351,8 @@ def main():
 
             o_max, _, o_rms = stats(e_out)
             t_max, t_mean, t_rms = stats(e_tot)
+            results.append(dict(name=name, n_sat=int(sat.sum()), t_max=t_max, t_rms=t_rms,
+                                ref_f=ref_f, c_dut=c_dut))
             print(f"{name:<26} {mis:>8d} {int(sat.sum()):>5d} | {o_max:7.3f} {o_rms:7.3f} | "
                   f"{t_max:7.3f} {t_mean:+8.3f} {t_rms:7.3f} | {np.max(np.abs(ref_f)):8.2f}")
             if args.hist and e_tot.size:
@@ -219,6 +368,8 @@ def main():
               f"rms {stats(e_tot)[2]:.3f} LSB")
         if args.hist:
             histogram(e_out, "pembulatan output, semua kasus")
+        if not args.no_plot:
+            make_plots(results, e_out, e_tot, args.plot_dir, args.fmt, args.seed)
         print("\nPASS" if total_mis == 0 and np.max(np.abs(e_out)) <= 0.5 else "\nFAIL")
         if args.keep:
             print(f"folder kerja: {work}")

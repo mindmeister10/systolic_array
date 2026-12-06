@@ -8,6 +8,8 @@ C[M×N] = round_sat( A[M×K] · W[K×N] >>> SHIFT )      K, N ∈ 1..16,  M ∈ 
 
 ## Struktur
 
+### RTL
+
 | File | Blok |
 |---|---|
 | `systolic_array_top.sv` | top level |
@@ -22,7 +24,18 @@ C[M×N] = round_sat( A[M×K] · W[K×N] >>> SHIFT )      K, N ∈ 1..16,  M ∈ 
 | `output_stage.sv` | round/sat + deskew N−1−j (semua kolom aktif keluar bersamaan) |
 | `delay.sv` | delay line panjang tetap (parameter), untuk skew input |
 | `delay_var.sv` | delay line panjang runtime (port `delay_i`, SRL alamat dinamis), untuk deskew |
+
+### Verifikasi, sintesis, dan tool
+
+| File | Isi |
+|---|---|
+| `tb/tb_systolic_array_top.sv` | testbench self-checking top level (test waveform, directed, invalid, random, mode file untuk Python) |
 | `tb/mem_model.sv` | mock memory byte-addressed. Default seperti BRAM (gnt = req, read latency 1); mode stress: gnt dan latency acak |
+| `tb/tb_delay.sv`, `tb/tb_delay_var.sv` | unit test `delay` dan `delay_var` |
+| `tb/run_*.sh` | script simulasi (Questa / xsim) |
+| `tb/q88_test.py` | uji akurasi fixed point Q8.8 + grafik (Python) |
+| `syn/run_vivado.tcl` | synth + implementasi out-of-context di Kria K26 |
+| `requirements.txt`, `.python-version` | dependensi Python (numpy, matplotlib) dan versi Python (3.11.9) |
 
 ## Konfigurasi runtime
 
@@ -83,17 +96,54 @@ tb/run_tb_top_xsim.sh +M=5 +K=3 +N=7 +SHIFT=4 +PRINT  # xsim, +PRINT menampilkan
 ```
 Opsi: `+M=` `+K=` `+N=` (default 16), `+SHIFT=` (default 0), `+VMIN=` `+VMAX=` (rentang data acak), `+PRINT`.
 
-Uji akurasi fixed point Q8.8 (Python + numpy, DUT disimulasikan lewat mode file testbench):
-```
-python3 tb/q88_test.py                 # xsim; --sim questa, --hist (histogram error), --seed N
-```
-Input A, W dikuantisasi ke Q8.8, dijalankan dengan SHIFT = 8, lalu C dibandingkan dengan
-model bit-exact (harus 0 mismatch), dengan A_q·W_q exact (error pembulatan, maks 0.5 LSB),
-dan dengan A·W float asli (error total). Error dinyatakan dalam LSB = 2^-8.
-
 Vivado GUI:
 1. Design Sources: semua `*.sv` di root (tipe file SystemVerilog).
 2. Simulation Sources: `tb/mem_model.sv`, `tb/tb_systolic_array_top.sv`; set `tb_systolic_array_top` sebagai top.
 3. Settings → Simulation → `xsim.simulate.runtime` = `all` (default hanya 1000 ns), lalu Run Simulation.
    Parameter memori bisa diubah lewat `xsim.elaborate.xelab.more_options`, misalnya `--generic_top GNT_PCT=70`.
    Plusarg lewat `xsim.simulate.xsim.more_options`, misalnya `-testplusarg M=5 -testplusarg K=3 -testplusarg N=7`.
+
+## Uji akurasi Q8.8 (Python)
+
+Setup sekali (Python 3.11.9, lihat `.python-version`):
+```
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+Menjalankan (DUT disimulasikan lewat mode file testbench, default xsim):
+```
+source .venv/bin/activate
+python3 tb/q88_test.py                          # semua kasus + grafik .jpeg
+python3 tb/q88_test.py --sim questa             # pakai Questa
+python3 tb/q88_test.py --hist                   # + histogram teks per kasus di terminal
+python3 tb/q88_test.py --seed 7                 # data acak lain
+python3 tb/q88_test.py --fmt png --plot-dir hasil   # format (jpeg/png/pdf/svg) dan folder lain
+python3 tb/q88_test.py --no-plot                # tanpa grafik
+```
+Tanpa `source`, bisa juga `.venv/bin/python tb/q88_test.py`.
+
+Cara kerja: A, W float dikuantisasi ke Q8.8 dan dijalankan dengan SHIFT = 8. C dari DUT dibandingkan dengan:
+- model bit-exact Python → harus 0 mismatch
+- A_q·W_q exact → error pembulatan output saja (maks 0.5 LSB, rms teori 0.289)
+- A·W float asli → error total (termasuk kuantisasi input)
+
+Error dinyatakan dalam LSB = 2^-8. Elemen yang tersaturasi (di luar ±128) dihitung terpisah.
+Daftar kasus ada di tabel `CASES` di awal script.
+
+Grafik disimpan di `tb/q88_out/` (diabaikan git):
+
+| File | Isi |
+|---|---|
+| `q88_hist` | histogram error pembulatan output dan error total |
+| `q88_per_case` | rms dan max error total per kasus |
+| `q88_scatter` | C dari DUT vs A·W float (kasus normal dan kasus saturasi) |
+| `q88_heatmap` | error total per elemen C (kasus 64×16×16) |
+
+## Sintesis (Kria K26)
+
+```
+vivado -mode batch -source syn/run_vivado.tcl -tclargs 4.0     # periode clock dalam ns
+```
+Out-of-context di `xck26-sfvc784-2LV-c`. Report utilization, timing, dan critical path ada di `syn/out/`
+(diabaikan git, dibangkitkan ulang setiap run); ringkasan WNS dan fmax di `syn/out/summary.txt`.

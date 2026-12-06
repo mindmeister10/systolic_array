@@ -1,0 +1,4 @@
+# Dependensi Python untuk tb/q88_test.py (uji akurasi Q8.8 + grafik)
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+numpy==2.4.6
+matplotlib==3.11.2

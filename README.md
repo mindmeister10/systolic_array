@@ -17,11 +17,22 @@ C[M×N] = round_sat( A[M×K] · W[K×N] >>> SHIFT )      K, N ∈ 1..16,  M ∈ 
 | `fifo.sv` | FIFO `addr_local` (tujuan lokal tiap read yang outstanding) |
 | `buffer_in.sv` | Buffer A (bank = k, idx = m) dan Buffer W (bank = n, idx = k) |
 | `buffer_out.sv` | Buffer C (bank = n, idx = m) |
-| `systolic_array.sv` | input skew → `systolic_core` → `output_stage` |
-| `systolic_core.sv`, `pe.sv` | grid PE |
-| `output_stage.sv` | round/sat + deskew (semua kolom keluar bersamaan) |
-| `delay.sv` | delay line (skew / deskew) |
+| `systolic_array.sv` | input skew → row map (baris logis k → baris fisik 16−K+k) → `systolic_core` → `output_stage` |
+| `systolic_core.sv`, `pe.sv` | grid PE 16×16. K baris paling bawah dan N kolom kiri aktif; PE nonaktif mengeluarkan psum = 0 |
+| `output_stage.sv` | round/sat + deskew N−1−j (semua kolom aktif keluar bersamaan) |
+| `delay.sv` | delay line panjang tetap (parameter), untuk skew input |
+| `delay_var.sv` | delay line panjang runtime (port `delay_i`, SRL alamat dinamis), untuk deskew |
 | `tb/mem_model.sv` | mock memory byte-addressed. Default seperti BRAM (gnt = req, read latency 1); mode stress: gnt dan latency acak |
+
+## Konfigurasi runtime
+
+Hanya satu array fisik 16×16 yang disintesis. K dan N dipilih saat runtime (register `CFG_K`, `CFG_N`):
+
+- Baris logis k (A[·][k] dan W[k][·]) ditempatkan di baris fisik 16−K+k, jadi baris aktif selalu
+  K baris paling bawah dan output selalu keluar dari baris 15. Baris di atasnya mengeluarkan psum = 0.
+- Skew input: baris logis k ditunda k cycle (tetap). Deskew: kolom j ditunda N−1−j cycle (runtime).
+- Latency array (baris A masuk → baris C keluar) = K + N + 1 cycle.
+- Total cycle satu run (memori BRAM): `CYCLES = K·N + M·K + M·N + 2K + M + N + 10`.
 
 ## Format memori
 
@@ -48,6 +59,7 @@ tb/run_tb_top.sh                                        # memori BRAM (gnt = req
 tb/run_tb_top.sh -gMIN_LAT=2 -gMAX_LAT=2                # BRAM dengan output register
 tb/run_tb_top.sh -gGNT_PCT=70 -gMIN_LAT=1 -gMAX_LAT=12  # stress: gnt & latency acak
 tb/run_tb_delay.sh                                      # unit test delay, DELAY 0..15
+tb/run_tb_delay_var.sh                                  # unit test delay_var, MAX_DELAY 0..15 x delay_i runtime
 ```
 
 Vivado xsim (batch):

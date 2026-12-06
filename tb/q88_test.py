@@ -36,7 +36,7 @@ LSB = 2.0 ** -FRAC
 QMIN, QMAX = -32768, 32767
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RTL = ["systolic_array_pkg.sv", "delay.sv", "pe.sv", "systolic_core.sv", "output_stage.sv",
+RTL = ["systolic_array_pkg.sv", "delay.sv", "delay_var.sv", "pe.sv", "systolic_core.sv", "output_stage.sv",
        "systolic_array.sv", "fifo.sv", "buffer_in.sv", "buffer_out.sv", "agu.sv",
        "controller.sv", "reg_file.sv", "systolic_array_top.sv"]
 TB = ["tb/mem_model.sv", "tb/tb_systolic_array_top.sv"]

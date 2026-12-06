@@ -8,12 +8,14 @@
 // Tool Versions   : Vivado2023.2
 // Description     : Per kolom: round + saturate (1 register) lalu deskew.
 //                   Kolom j keluar dari core j cycle setelah kolom 0, sehingga
-//                   ditunda (MAX_SIZE-1-j) cycle -> semua kolom keluar bersamaan
-//                   untuk konfigurasi K x N apa pun (tidak harus simetris).
+//                   ditunda (N-1-j) cycle -> semua kolom aktif keluar bersamaan
+//                   dengan kolom N-1 (tanpa delay). Panjang deskew dipilih runtime
+//                   lewat port delay_i dari delay_var (SRL alamat dinamis);
+//                   kolom j >= N tidak dipakai (delay 0).
 //
 //                   round_sat(x) = sat_DW( (x + 2^(shift-1)) >>> shift ),  shift = 0 -> tanpa rounding
 //
-// Dependencies    : systolic_array_pkg.sv, delay.sv
+// Dependencies    : systolic_array_pkg.sv, delay_var.sv
 //////////////////////////////////////////////////////////////////////////////////
 
 module output_stage
@@ -21,6 +23,7 @@ module output_stage
 (
     input  logic                clk_i,
     input  logic                rst_ni,
+    input  logic [CFG_WIDTH-1:0] cfg_n_i,
     input  logic [SHIFT_W-1:0]  shift_i,
 
     input  logic [MAX_SIZE-1:0] valid_col_i,
@@ -43,11 +46,26 @@ module output_stage
         else                  return y[DW-1:0];
     endfunction
 
-    logic [MAX_SIZE-1:0] valid_deskew;
+    logic [MAX_SIZE-1:0]  valid_deskew;
+    logic [CFG_WIDTH-1:0] n_eff;
+
+    // N di luar range hanya mungkin pada konfigurasi tidak valid (run ditolak);
+    // clamp agar panjang deskew tetap <= maksimum
+    assign n_eff = (cfg_n_i > CFG_WIDTH'(MAX_SIZE)) ? CFG_WIDTH'(MAX_SIZE) : cfg_n_i;
 
     for (genvar j = 0; j < MAX_SIZE; ++j) begin : g_col
-        data_t rs_q;
-        logic  rs_valid_q;
+        localparam int unsigned MAXD = MAX_SIZE - 1 - j;           // deskew maksimum (N = MAX_SIZE)
+        localparam int unsigned SELW = (MAXD > 0) ? $clog2(MAXD + 1) : 1;
+
+        data_t             rs_q;
+        logic              rs_valid_q;
+        logic [SELW-1:0]   dly_q;                                   // N-1-j, diregister dari cfg_n
+
+        always_ff @(posedge clk_i or negedge rst_ni) begin : deskew_len
+            if (!rst_ni)                       dly_q <= '0;
+            else if (n_eff > CFG_WIDTH'(j))    dly_q <= SELW'(n_eff - CFG_WIDTH'(j) - 1'b1);
+            else                               dly_q <= '0;
+        end
 
         always_ff @(posedge clk_i) begin : round_sat_data
             rs_q <= round_sat(column_i[j], shift_i);
@@ -58,10 +76,11 @@ module output_stage
             else         rs_valid_q <= valid_col_i[j];
         end
 
-        delay #(.DELAY(MAX_SIZE-1-j)) u_deskew (
+        delay_var #(.MAX_DELAY(MAXD)) u_deskew (
             .clk_i   (clk_i),
             .rst_ni  (rst_ni),
             .ena     (1'b1),
+            .delay_i (dly_q),
             .valid_i (rs_valid_q),
             .ff_i    (rs_q),
             .ff_o    (c_row_o[j]),

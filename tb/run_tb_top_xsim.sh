@@ -6,7 +6,7 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RTL=(
-    systolic_array_pkg.sv delay.sv pe.sv systolic_core.sv output_stage.sv systolic_array.sv
+    systolic_array_pkg.sv delay.sv delay_var.sv pe.sv systolic_core.sv output_stage.sv systolic_array.sv
     fifo.sv buffer_in.sv buffer_out.sv agu.sv controller.sv reg_file.sv systolic_array_top.sv
 )
 GENERICS=()

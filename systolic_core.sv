@@ -9,10 +9,15 @@
 // Target Devices  :
 // Tool Versions   : Vivado2023.2
 // Description     : Grid MAX_SIZE x MAX_SIZE PE (weight-stationary).
-//                   - PE(i,j) menyimpan W[i][j]; A[m][i] masuk dari kiri di baris i
-//                   - psum mengalir ke bawah, hasil kolom j keluar di bawah
-//                   - baris i aktif jika i < cfg_row_i (K), kolom j jika j < cfg_col_i (N)
-//                   - input a_vec_i HARUS sudah di-skew (baris i tertunda i cycle)
+//                   Semua index di sini adalah baris/kolom FISIK.
+//                   - psum mengalir ke bawah (baris 0 -> MAX_SIZE-1), hasil kolom j
+//                     selalu keluar dari baris paling bawah (MAX_SIZE-1)
+//                   - K baris aktif = K baris paling BAWAH: baris i aktif jika
+//                     i >= MAX_SIZE - K. Baris di atasnya nonaktif dan mengeluarkan
+//                     psum = 0, sehingga baris aktif pertama menerima psum awal 0.
+//                   - kolom j aktif jika j < cfg_col_i (N)
+//                   - pemetaan baris logis k -> baris fisik MAX_SIZE-K+k (A dan W)
+//                     dilakukan di systolic_array; a_vec_i sudah di-skew
 //                   - weight di-load per baris: w_load_row_i[i] memuat w_row_i ke baris i
 //
 // Dependencies    : systolic_array_pkg.sv, pe.sv
@@ -48,7 +53,7 @@ module systolic_core
 
     for (genvar i = 0; i < MAX_SIZE; ++i) begin : g_row
         logic row_enable;
-        assign row_enable    = (i < cfg_row_i);
+        assign row_enable    = ((CFG_WIDTH+1)'(i) + cfg_row_i >= (CFG_WIDTH+1)'(MAX_SIZE));
         assign a_w[i][0]       = a_vec_i[i];
         assign valid_a_w[i][0] = valid_a_i[i];
 
@@ -76,7 +81,7 @@ module systolic_core
     end
 
     // Baris paling atas: psum awal = 0
-    // Output diambil dari baris paling bawah: baris yang tidak aktif mem-bypass psum
+    // Output selalu dari baris paling bawah (selalu aktif karena K >= 1)
     for (genvar j = 0; j < MAX_SIZE; ++j) begin : g_edge
         assign psum_w[0][j]       = '0;
         assign valid_psum_w[0][j] = 1'b0;

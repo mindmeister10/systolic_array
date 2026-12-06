@@ -7,7 +7,7 @@ set part   xck26-sfvc784-2LV-c
 set period [expr {[llength $argv] > 0 ? [lindex $argv 0] : 4.0}]
 file mkdir $out
 
-set rtl {systolic_array_pkg.sv delay.sv pe.sv systolic_core.sv output_stage.sv systolic_array.sv
+set rtl {systolic_array_pkg.sv delay.sv delay_var.sv pe.sv systolic_core.sv output_stage.sv systolic_array.sv
          fifo.sv buffer_in.sv buffer_out.sv agu.sv controller.sv reg_file.sv systolic_array_top.sv}
 foreach f $rtl { read_verilog -sv $root/$f }
 

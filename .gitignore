@@ -1,0 +1,68 @@
+# ------------------------------------------------------------------
+# Vivado (synth / impl / xsim)
+# ------------------------------------------------------------------
+.Xil/
+*.jou
+*.log
+*.str
+*.backup.*
+vivado_pid*.zip
+clockInfo.txt
+webtalk*
+usage_statistics_webtalk.*
+*.dcp
+*.pb
+
+# Project mode (GUI): yang disimpan cukup .xpr + source, sisanya bisa dibangkitkan ulang
+*.cache/
+*.hw/
+*.runs/
+*.sim/
+*.gen/
+*.ip_user_files/
+*.srcs/sources_1/bd/*/ip/
+.hbs/
+
+# xsim
+xsim.dir/
+*.wdb
+xvlog.pb
+xelab.pb
+xsim*.jou
+xsim*.log
+
+# Output script syn/run_vivado.tcl (bisa dibangkitkan ulang)
+syn/out/
+
+# ------------------------------------------------------------------
+# Questa / ModelSim
+# ------------------------------------------------------------------
+work/
+transcript
+*.wlf
+wlf*
+modelsim.ini
+*.vstf
+
+# ------------------------------------------------------------------
+# Verilator
+# ------------------------------------------------------------------
+obj_dir/
+
+# ------------------------------------------------------------------
+# Python
+# ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ------------------------------------------------------------------
+# Editor / OS / lainnya
+# ------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+.claude/settings.local.json
